@@ -141,6 +141,9 @@ body[data-screen]:not([data-screen="workout"]) .screen.active{padding-top:5px}
 .exercise .previous-set{background:#293329;border-radius:8px;padding:7px 3px;text-align:center;min-width:0}
 .exercise .previous-set small{display:block;color:var(--muted);font-size:10px;margin-bottom:5px}
 .exercise .previous-set b{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.exercise .previous-note{background:#252f1b;border:1px solid #5b7a1d;border-radius:10px;padding:10px;margin-top:10px;font-size:12px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+.exercise .previous-note b{display:block;color:var(--lime);font-size:12px;margin-bottom:5px}
+.exercise .previous-note-text{white-space:pre-wrap}
 @media(max-width:350px){.exercise .previous-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* DIARY REFERENCE DESIGN — only history screen; all other screens unchanged */
@@ -370,7 +373,7 @@ function previousExercise(exercise,workout){
   const old=h.exercises.find(x=>String(x.name||'').trim().toLocaleLowerCase('ru-RU')===name);
   if(!old)continue;
   const rows=(old.rows||[]).filter(r=>r.done);
-  if(rows.length)return {date:h.endedAt,rows};
+  if(rows.length)return {date:h.endedAt,rows,notes:String(old.notes??'')};
  }
  return null;
 }
@@ -378,7 +381,17 @@ function renderPrevious(exercise,workout){
  const prev=previousExercise(exercise,workout);
  if(!prev)return '';
  const date=new Date(prev.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
- return `<div class="previous-results"><div class="previous-title"><span>ПРОШЛАЯ ТРЕНИРОВКА</span><span class="previous-date">${esc(date)}</span></div><div class="previous-grid">${prev.rows.map((r,i)=>`<div class="previous-set"><small>${i+1}-й подход</small><b>${esc(r.weight||'0')} × ${esc(r.reps||'0')}</b></div>`).join('')}</div></div>`;
+ const note=prev.notes.trim()?`<div class="previous-note"><b>Заметка прошлой тренировки</b><div class="previous-note-text">${esc(prev.notes)}</div></div>`:'';
+ return `<div class="previous-results"><div class="previous-title"><span>ПРОШЛАЯ ТРЕНИРОВКА</span><span class="previous-date">${esc(date)}</span></div><div class="previous-grid">${prev.rows.map((r,i)=>`<div class="previous-set"><small>${i+1}-й подход</small><b>${esc(r.weight||'0')} × ${esc(r.reps||'0')}</b></div>`).join('')}</div>${note}</div>`;
+}
+function refreshPreviousResults(){
+ const d=day();
+ document.querySelectorAll('#exercises .exercise .detail').forEach((detail,i)=>{
+  if(!d.exercises[i])return;
+  const existing=detail.querySelector('.previous-results'),html=renderPrevious(d.exercises[i],d);
+  if(existing){if(html)existing.outerHTML=html;else existing.remove()}
+  else if(html)detail.insertAdjacentHTML('afterbegin',html);
+ });
 }
 function renderExercises(){let d=day();if(state.active>=d.exercises.length)state.active=0;$('exercises').innerHTML=d.exercises.length?d.exercises.map((e,i)=>`<section class="panel exercise ${i===expandedExercise?'active':''}"><button class="exhead" data-open="${i}"><span class="num">${String(i+1).padStart(2,'0')}</span><span class="exname">${esc(e.name)}<span class="muted" style="display:block">${e.rows.length} × ${e.reps} · ${e.rows.filter(r=>r.done).length}/${e.rows.length} готово</span></span><span class="lime">${e.rows.length&&e.rows.every(r=>r.done)?'✓':i===expandedExercise?'⌃':'⌄'}</span></button><div class="detail">${renderPrevious(e,d)}<div class="between"><span class="hint">Подход</span><span class="hint">Вес, кг · Повторения</span></div>${e.rows.map((r,j)=>`<div class="setrow"><button class="setcheck ${r.done?'done':''}" data-check="${i}:${j}" aria-label="Отметить подход ${j+1}">${r.done?'✓':j+1}</button><input type="number" inputmode="decimal" step="0.5" min="0" data-weight="${i}:${j}" aria-label="Вес подхода ${j+1}" placeholder="${e.bw?'Доп. кг':'Вес, кг'}" value="${esc(r.weight)}"><input type="number" inputmode="numeric" min="0" data-reps="${i}:${j}" aria-label="Повторения подхода ${j+1}" value="${esc(r.reps)}"></div>`).join('')}<label class="label" for="note${i}">Заметки</label><textarea id="note${i}" data-note="${i}" placeholder="Техника, ощущения, план на следующий раз…">${esc(e.notes)}</textarea>${i<d.exercises.length-1?`<button class="btn outline" data-next="${i+1}" style="width:100%;margin-top:12px">Следующее упражнение →</button>`:''}</div></section>`).join(''):'<section class="panel"><p class="muted">Добавь упражнения через редактор программы.</p></section>';renderHero();renderTimer()}
 function renderDays(){let html=state.days.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');$('editDay').innerHTML=html;$('editDay').value=state.day}
@@ -471,7 +484,7 @@ document.querySelectorAll('[data-rp-tab]').forEach(b=>b.onclick=()=>{rpTab=b.dat
 document.querySelectorAll('[data-rp-period]').forEach(b=>b.onclick=()=>{rpPeriod=b.dataset.rpPeriod;renderRecords()});
 document.querySelectorAll('[data-rp-mode]').forEach(b=>b.onclick=()=>{rpMode=b.dataset.rpMode;renderRecords()});
 $('rpExercise').onchange=e=>{rpSelected=e.target.value;renderRecords()};
-function view(s){screen=s;document.body.dataset.screen=s;document.querySelectorAll('.screen').forEach(el=>el.classList.toggle('active',el.id===s+'Screen'));$('menu').classList.remove('open');$('menuBtn').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');if(s==='editor')renderEditor();if(s==='history')renderHistory();if(s==='records')renderRecords();renderHero();window.scrollTo({top:0,behavior:'smooth'})}
+function view(s){screen=s;document.body.dataset.screen=s;document.querySelectorAll('.screen').forEach(el=>el.classList.toggle('active',el.id===s+'Screen'));$('menu').classList.remove('open');$('menuBtn').classList.remove('open');$('menuBtn').setAttribute('aria-expanded','false');if(s==='editor')renderEditor();if(s==='history')renderHistory();if(s==='records')renderRecords();if(s==='workout')refreshPreviousResults();renderHero();window.scrollTo({top:0,behavior:'smooth'})}
 $('menuBtn').onclick=()=>{let open=$('menu').classList.toggle('open');$('menuBtn').classList.toggle('open',open);$('menuBtn').setAttribute('aria-expanded',String(open))};document.querySelectorAll('[data-screen]').forEach(b=>b.onclick=()=>view(b.dataset.screen));
 $('exercises').addEventListener('click',ev=>{let t=ev.target.closest('[data-open],[data-check],[data-next]');if(!t)return;if(t.dataset.open!==undefined){selectEx(+t.dataset.open);return}if(t.dataset.next!==undefined){selectEx(+t.dataset.next,false);return}let [i,j]=t.dataset.check.split(':').map(Number);let r=exs()[i].rows[j];r.done=!r.done;save();renderExercises()});
 $('exercises').addEventListener('input',ev=>{let t=ev.target;if(t.dataset.note!==undefined){exs()[+t.dataset.note].notes=t.value;save();return}for(let field of ['weight','reps'])if(t.dataset[field]!==undefined){let [i,j]=t.dataset[field].split(':').map(Number);exs()[i].rows[j][field]=t.value;save();renderHero();return}});
